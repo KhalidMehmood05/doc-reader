@@ -1,7 +1,7 @@
 name: doc_reader
 description: "DocReader - offline PDF, Word, PowerPoint and Excel document reader."
 publish_to: 'none'
-version: 1.0.2+3
+version: 1.0.3+4
 
 environment:
   sdk: ^3.6.0
@@ -14,6 +14,11 @@ dependencies:
   # Bundled on-device engines: PDFium for PDF, docx-preview / PPTXjs /
   # SheetJS for Office formats. No network is used at runtime.
   offline_document_viewer: ^0.1.0
+  # Pinned directly: 6.1.5 (the version offline_document_viewer resolves
+  # by default) has a recursive toMap() in AndroidInternalStoragePathHandler
+  # that stack-overflows and freezes every Office document on Android.
+  # Fixed upstream in 6.2.0-beta.3.
+  flutter_inappwebview: 6.2.0-beta.3
 
 dev_dependencies:
   flutter_test:
