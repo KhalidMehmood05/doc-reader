@@ -769,7 +769,7 @@ class _HomeScreenState extends State<HomeScreen> {
     showAboutDialog(
       context: context,
       applicationName: 'DocReader',
-      applicationVersion: '1.0.0',
+      applicationVersion: '1.0.1',
       applicationLegalese:
           'Offline document reader. Documents are rendered on this '
           'device and never leave it.\n\n'
@@ -826,7 +826,11 @@ class _ViewerScreenState extends State<ViewerScreen> {
   final TextEditingController _searchController = TextEditingController();
   bool _searching = false;
   bool _restoredPosition = false;
+  bool _rebuildQueued = false;
   Timer? _positionTimer;
+  // Last controller values the UI actually displays. Notifications that
+  // change none of these must not rebuild the screen.
+  (DocumentViewStatus, DocumentInfo?, int, int)? _shownState;
 
   bool get _isText => textExtensions.contains(extensionOf(widget.entry.name));
 
@@ -847,7 +851,32 @@ class _ViewerScreenState extends State<ViewerScreen> {
 
   void _onControllerChanged() {
     if (!mounted) return;
-    setState(() {});
+    // DocumentView reports its status synchronously from initState, i.e.
+    // while this screen is still building. Calling setState then throws
+    // "setState() called during build" and, repeated on every status
+    // change, floods the log and stalls opening. Defer the rebuild to
+    // after the frame, coalesce bursts into one rebuild, and skip
+    // notifications that change nothing the UI shows.
+    final shown = (
+      _controller.status,
+      _controller.info,
+      _controller.position,
+      _controller.searchHits,
+    );
+    if (shown != _shownState && !_rebuildQueued) {
+      _rebuildQueued = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _rebuildQueued = false;
+        if (!mounted) return;
+        _shownState = (
+          _controller.status,
+          _controller.info,
+          _controller.position,
+          _controller.searchHits,
+        );
+        setState(() {});
+      });
+    }
     // Remember where the reader stopped, without writing on every frame.
     _positionTimer?.cancel();
     _positionTimer = Timer(const Duration(milliseconds: 600), () {
