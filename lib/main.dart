@@ -5,13 +5,36 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:offline_document_viewer/offline_document_viewer.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import 'samples.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await _clearStaleViewerCache();
   runApp(const DocReaderApp());
+}
+
+/// The Office viewer caches a per-document workspace and reuses it whenever
+/// viewer.html exists. Workspaces created by the broken early builds
+/// (setState loop / WebView stack overflow) are incomplete, so those
+/// documents stayed on the loader forever even after the fixes. Clear the
+/// cache once per app version so every document gets a fresh workspace.
+Future<void> _clearStaleViewerCache() async {
+  const markerName = 'viewer_cache_cleared_1_1_1';
+  try {
+    final cache = await getApplicationCacheDirectory();
+    final marker = File('${cache.path}/$markerName');
+    if (marker.existsSync()) return;
+    final workspaces = Directory('${cache.path}/odv_workspaces');
+    if (workspaces.existsSync()) {
+      await workspaces.delete(recursive: true);
+    }
+    await marker.writeAsString('done');
+  } catch (_) {
+    // Cache clearing is best-effort; never block app startup.
+  }
 }
 
 /// Extensions DocReader can open. Office/PDF formats are rendered by the
@@ -770,7 +793,7 @@ class _HomeScreenState extends State<HomeScreen> {
     showAboutDialog(
       context: context,
       applicationName: 'DocReader',
-      applicationVersion: '1.1.0',
+      applicationVersion: '1.1.1',
       applicationLegalese:
           'Offline document reader. Documents are rendered on this '
           'device and never leave it.\n\n'
@@ -1043,7 +1066,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
                       prefixIcon: const Icon(Icons.search),
                       suffixText: _searchController.text.isEmpty
                           ? null
-                          : '${_controller.searchHits} found',
+                          : '${_isPdf ? _pdfSearchHits : _controller.searchHits} found',
                       border: const OutlineInputBorder(),
                       isDense: true,
                     ),
@@ -1132,6 +1155,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
                         source: _source,
                         controller: _controller,
                         onReady: (info) => unawaited(_onReady(info)),
+                        renderTimeout: const Duration(seconds: 90),
                         placeholderBuilder: (context) => const Center(
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
@@ -1158,6 +1182,16 @@ class _ViewerScreenState extends State<ViewerScreen> {
                                   _failureMessage(failure),
                                   textAlign: TextAlign.center,
                                 ),
+                                if (failure is RendererFailure &&
+                                    failure.detail != null) ...<Widget>[
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    failure.detail!,
+                                    textAlign: TextAlign.center,
+                                    style:
+                                        Theme.of(context).textTheme.bodySmall,
+                                  ),
+                                ],
                               ],
                             ),
                           ),
