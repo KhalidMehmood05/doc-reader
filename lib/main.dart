@@ -769,7 +769,7 @@ class _HomeScreenState extends State<HomeScreen> {
     showAboutDialog(
       context: context,
       applicationName: 'DocReader',
-      applicationVersion: '1.0.1',
+      applicationVersion: '1.0.2',
       applicationLegalese:
           'Offline document reader. Documents are rendered on this '
           'device and never leave it.\n\n'
@@ -823,6 +823,11 @@ class ViewerScreen extends StatefulWidget {
 
 class _ViewerScreenState extends State<ViewerScreen> {
   final DocumentViewController _controller = DocumentViewController();
+  // Created once. DocumentView restarts loading whenever its source object
+  // changes, and DocumentSource has no value equality — building a fresh
+  // DocumentSource.file(...) on every rebuild made the viewer reset and
+  // reload the document forever, stuck on "Opening document…".
+  late final DocumentSource _source = DocumentSource.file(widget.entry.path);
   final TextEditingController _searchController = TextEditingController();
   bool _searching = false;
   bool _restoredPosition = false;
@@ -1012,7 +1017,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
             child: _isText
                 ? _TextDocumentView(entry: widget.entry)
                 : DocumentView(
-                    source: DocumentSource.file(widget.entry.path),
+                    source: _source,
                     controller: _controller,
                     onReady: (info) => unawaited(_onReady(info)),
                     placeholderBuilder: (context) => const Center(
