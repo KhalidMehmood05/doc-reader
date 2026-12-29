@@ -1,7 +1,7 @@
 name: doc_reader
 description: "DocReader - offline PDF, Word, PowerPoint and Excel document reader."
 publish_to: 'none'
-version: 1.1.1+6
+version: 1.1.2+7
 
 environment:
   sdk: ^3.6.0

@@ -1,13 +1,18 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <!-- DocReader is fully offline. The remove rule guarantees no
-         plugin can add the INTERNET permission to the release build,
-         so Android itself prevents the app from going online. -->
-    <uses-permission android:name="android.permission.INTERNET" tools:node="remove"/>
+    <!-- The Office renderer serves documents to its WebView from a local
+         https://appassets.androidplatform.net origin (WebViewAssetLoader).
+         On some devices WebView refuses that load without the INTERNET
+         permission, leaving Office files stuck on the loader in release
+         builds while debug builds (which always have the permission)
+         worked. The permission is never used for network traffic: the
+         viewer CSP and navigation policy block every external request. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="DocReader"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:largeHeap="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"

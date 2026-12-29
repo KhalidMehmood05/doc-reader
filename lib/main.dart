@@ -793,7 +793,7 @@ class _HomeScreenState extends State<HomeScreen> {
     showAboutDialog(
       context: context,
       applicationName: 'DocReader',
-      applicationVersion: '1.1.1',
+      applicationVersion: '1.1.2',
       applicationLegalese:
           'Offline document reader. Documents are rendered on this '
           'device and never leave it.\n\n'
