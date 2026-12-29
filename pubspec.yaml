@@ -1,7 +1,7 @@
 name: doc_reader
 description: "DocReader - offline PDF, Word, PowerPoint and Excel document reader."
 publish_to: 'none'
-version: 1.0.3+4
+version: 1.1.0+5
 
 environment:
   sdk: ^3.6.0
@@ -19,6 +19,8 @@ dependencies:
   # that stack-overflows and freezes every Office document on Android.
   # Fixed upstream in 6.2.0-beta.3.
   flutter_inappwebview: 6.2.0-beta.3
+  # Direct PDF rendering: page count, page navigation and text search.
+  pdfrx: ^2.13.1
 
 dev_dependencies:
   flutter_test:

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:offline_document_viewer/offline_document_viewer.dart';
+import 'package:pdfrx/pdfrx.dart';
 
 import 'samples.dart';
 
@@ -769,7 +770,7 @@ class _HomeScreenState extends State<HomeScreen> {
     showAboutDialog(
       context: context,
       applicationName: 'DocReader',
-      applicationVersion: '1.0.3',
+      applicationVersion: '1.1.0',
       applicationLegalese:
           'Offline document reader. Documents are rendered on this '
           'device and never leave it.\n\n'
@@ -830,6 +831,14 @@ class _ViewerScreenState extends State<ViewerScreen> {
   late final DocumentSource _source = DocumentSource.file(widget.entry.path);
   final TextEditingController _searchController = TextEditingController();
   bool _searching = false;
+  // Position is tracked here, not read from the package controller: the
+  // Office shells never report position on goto/scroll (except XLSX), so
+  // reading controller.position made every "next" tap jump to unit 1 again.
+  int _position = 0;
+  int _pdfPageCount = 0;
+  int _pdfSearchHits = 0;
+  final PdfViewerController _pdfController = PdfViewerController();
+  late final PdfTextSearcher _pdfSearcher = PdfTextSearcher(_pdfController);
   bool _restoredPosition = false;
   bool _rebuildQueued = false;
   Timer? _positionTimer;
@@ -838,16 +847,46 @@ class _ViewerScreenState extends State<ViewerScreen> {
   (DocumentViewStatus, DocumentInfo?, int, int)? _shownState;
 
   bool get _isText => textExtensions.contains(extensionOf(widget.entry.name));
+  bool get _isPdf => extensionOf(widget.entry.name) == 'pdf';
+
+  int get _unitCount {
+    if (_isPdf) return _pdfPageCount;
+    final info = _controller.info;
+    if (info == null) return 0;
+    // DOCX reports sections (usually 1) but goto jumps between headings,
+    // so headings are the navigable units there.
+    if (formatLabel(widget.entry.name) == 'Word' && info.outline.isNotEmpty) {
+      return info.outline.length;
+    }
+    return info.unitCount;
+  }
+
+  Future<void> _goToUnit(int index) async {
+    final count = _unitCount;
+    if (count == 0) return;
+    final target = index.clamp(0, count - 1);
+    setState(() => _position = target);
+    widget.store.updatePosition(widget.entry, target);
+    if (_isPdf) {
+      await _pdfController.goToPage(pageNumber: target + 1);
+    } else {
+      await _controller.goTo(target);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    _position = widget.entry.lastPosition;
     _controller.addListener(_onControllerChanged);
+    _pdfSearcher.addListener(_onPdfSearchChanged);
   }
 
   @override
   void dispose() {
     _positionTimer?.cancel();
+    _pdfSearcher.removeListener(_onPdfSearchChanged);
+    _pdfSearcher.dispose();
     _controller.removeListener(_onControllerChanged);
     _controller.dispose();
     _searchController.dispose();
@@ -882,19 +921,31 @@ class _ViewerScreenState extends State<ViewerScreen> {
         setState(() {});
       });
     }
-    // Remember where the reader stopped, without writing on every frame.
+    // XLSX reports the active sheet; adopt it so the arrows stay in sync.
+    if (formatLabel(widget.entry.name) == 'Excel' ||
+        formatLabel(widget.entry.name) == 'CSV') {
+      _position = _controller.position;
+    }
     _positionTimer?.cancel();
     _positionTimer = Timer(const Duration(milliseconds: 600), () {
-      widget.store.updatePosition(widget.entry, _controller.position);
+      widget.store.updatePosition(widget.entry, _position);
     });
+  }
+
+  void _onPdfSearchChanged() {
+    if (!mounted) return;
+    final hits = _pdfSearcher.matches.length;
+    if (hits != _pdfSearchHits) {
+      setState(() => _pdfSearchHits = hits);
+    }
   }
 
   Future<void> _onReady(DocumentInfo info) async {
     if (_restoredPosition) return;
     _restoredPosition = true;
     final position = widget.entry.lastPosition;
-    if (position > 0 && position < info.unitCount) {
-      await _controller.goTo(position);
+    if (position > 0 && position < _unitCount) {
+      await _goToUnit(position);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Continued from page ${position + 1}.')),
@@ -928,6 +979,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
     return switch (formatLabel(widget.entry.name)) {
       'Slides' => 'Slide',
       'Excel' || 'CSV' => 'Sheet',
+      'Word' => 'Section',
       _ => 'Page',
     };
   }
@@ -935,7 +987,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
   @override
   Widget build(BuildContext context) {
     final info = _controller.info;
-    final unitCount = info?.unitCount ?? 0;
+    final unitCount = _unitCount;
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -952,7 +1004,11 @@ class _ViewerScreenState extends State<ViewerScreen> {
                 _searching = !_searching;
                 if (!_searching) {
                   _searchController.clear();
-                  unawaited(_controller.search(''));
+                  if (_isPdf) {
+                    _pdfSearcher.resetTextSearch();
+                  } else {
+                    unawaited(_controller.search(''));
+                  }
                 }
               }),
             ),
@@ -991,8 +1047,13 @@ class _ViewerScreenState extends State<ViewerScreen> {
                       border: const OutlineInputBorder(),
                       isDense: true,
                     ),
-                    onChanged: (value) =>
-                        unawaited(_controller.search(value.trim())),
+                    onChanged: (value) => () {
+                      if (_isPdf) {
+                        _pdfSearcher.startTextSearch(value.trim());
+                      } else {
+                        unawaited(_controller.search(value.trim()));
+                      }
+                    }(),
                   ),
                 ),
               )
@@ -1016,41 +1077,92 @@ class _ViewerScreenState extends State<ViewerScreen> {
           Expanded(
             child: _isText
                 ? _TextDocumentView(entry: widget.entry)
-                : DocumentView(
-                    source: _source,
-                    controller: _controller,
-                    onReady: (info) => unawaited(_onReady(info)),
-                    placeholderBuilder: (context) => const Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          CircularProgressIndicator(),
-                          SizedBox(height: 16),
-                          Text('Opening document…'),
-                        ],
-                      ),
-                    ),
-                    errorBuilder: (context, failure) => Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            Icon(
-                              Icons.error_outline,
-                              size: 48,
-                              color: Theme.of(context).colorScheme.error,
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              _failureMessage(failure),
-                              textAlign: TextAlign.center,
-                            ),
+                : _isPdf
+                    ? PdfViewer.file(
+                        widget.entry.path,
+                        controller: _pdfController,
+                        initialPageNumber: widget.entry.lastPosition + 1,
+                        params: PdfViewerParams(
+                          backgroundColor: Colors.white,
+                          pagePaintCallbacks: <PdfViewerPagePaintCallback>[
+                            _pdfSearcher.pageTextMatchPaintCallback,
                           ],
+                          onViewerReady: (document, controller) {
+                            if (mounted) {
+                              setState(
+                                () => _pdfPageCount = document.pages.length,
+                              );
+                            }
+                          },
+                          onPageChanged: (page) {
+                            if (page != null && mounted) {
+                              setState(() => _position = page - 1);
+                              widget.store.updatePosition(
+                                widget.entry,
+                                page - 1,
+                              );
+                            }
+                          },
+                          loadingBannerBuilder: (context, downloaded, total) =>
+                              const Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                CircularProgressIndicator(),
+                                SizedBox(height: 16),
+                                Text('Opening document…'),
+                              ],
+                            ),
+                          ),
+                          errorBannerBuilder:
+                              (context, error, stackTrace, documentRef) =>
+                                  Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Text(
+                                'This PDF could not be opened. It may be '
+                                'password-protected or damaged.',
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          ),
+                        ),
+                      )
+                    : DocumentView(
+                        source: _source,
+                        controller: _controller,
+                        onReady: (info) => unawaited(_onReady(info)),
+                        placeholderBuilder: (context) => const Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              CircularProgressIndicator(),
+                              SizedBox(height: 16),
+                              Text('Opening document…'),
+                            ],
+                          ),
+                        ),
+                        errorBuilder: (context, failure) => Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Icon(
+                                  Icons.error_outline,
+                                  size: 48,
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  _failureMessage(failure),
+                                  textAlign: TextAlign.center,
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
           ),
         ],
       ),
@@ -1071,25 +1183,25 @@ class _ViewerScreenState extends State<ViewerScreen> {
                     IconButton(
                       tooltip: 'Previous $_unitLabel',
                       icon: const Icon(Icons.chevron_left),
-                      onPressed: _controller.position <= 0
+                      onPressed: _position <= 0
                           ? null
                           : () => unawaited(
-                                _controller.goTo(_controller.position - 1),
+                                _goToUnit(_position - 1),
                               ),
                     ),
                     TextButton(
                       onPressed: _showGoTo,
                       child: Text(
-                        '$_unitLabel ${_controller.position + 1} of $unitCount',
+                        '$_unitLabel ${_position + 1} of $unitCount',
                       ),
                     ),
                     IconButton(
                       tooltip: 'Next $_unitLabel',
                       icon: const Icon(Icons.chevron_right),
-                      onPressed: _controller.position >= unitCount - 1
+                      onPressed: _position >= unitCount - 1
                           ? null
                           : () => unawaited(
-                                _controller.goTo(_controller.position + 1),
+                                _goToUnit(_position + 1),
                               ),
                     ),
                     const Spacer(),
@@ -1127,7 +1239,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
             title: Text(outline[index]),
             onTap: () {
               Navigator.of(sheetContext).pop();
-              unawaited(_controller.goTo(index));
+              unawaited(_goToUnit(index));
             },
           ),
         ),
@@ -1136,10 +1248,10 @@ class _ViewerScreenState extends State<ViewerScreen> {
   }
 
   Future<void> _showGoTo() async {
-    final unitCount = _controller.info?.unitCount ?? 0;
+    final unitCount = _unitCount;
     if (unitCount == 0) return;
     final controller = TextEditingController(
-      text: '${_controller.position + 1}',
+      text: '${_position + 1}',
     );
     final page = await showDialog<int>(
       context: context,
@@ -1168,7 +1280,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
     );
     controller.dispose();
     if (page != null && page >= 1 && page <= unitCount) {
-      await _controller.goTo(page - 1);
+      await _goToUnit(page - 1);
     }
   }
 }

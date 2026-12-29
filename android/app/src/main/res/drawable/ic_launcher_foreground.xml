@@ -1,27 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Open book flowing into a document sheet, teal on deep indigo. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Document sheet with a folded corner -->
+    <!-- Left book page outline -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M36,24 L62,24 L74,36 L74,84 L36,84 Z"/>
+        android:fillColor="#5EEAD4"
+        android:pathData="M28,30 C38,26 47,28 54,34 L54,80 C47,74 38,72 28,76 Z"/>
     <path
-        android:fillColor="#B2DFDB"
-        android:pathData="M62,24 L74,36 L62,36 Z"/>
-    <!-- Text lines -->
+        android:fillColor="#0B1E4B"
+        android:pathData="M32,35 C39,32 46,33 51,37 L51,74 C46,70 39,69 32,71 Z"/>
+    <!-- Right document sheet -->
     <path
-        android:fillColor="#0F5E68"
-        android:pathData="M43,46 L67,46 L67,50 L43,50 Z"/>
+        android:fillColor="#99F6E4"
+        android:pathData="M56,30 L74,30 L82,38 L82,78 L56,78 Z"/>
     <path
-        android:fillColor="#0F5E68"
-        android:pathData="M43,56 L67,56 L67,60 L43,60 Z"/>
+        android:fillColor="#2DD4BF"
+        android:pathData="M74,30 L82,38 L74,38 Z"/>
+    <!-- Text lines on the sheet -->
     <path
-        android:fillColor="#0F5E68"
-        android:pathData="M43,66 L58,66 L58,70 L43,70 Z"/>
+        android:fillColor="#0B1E4B"
+        android:pathData="M61,47 L77,47 L77,50.5 L61,50.5 Z"/>
     <path
-        android:fillColor="#EF6C00"
-        android:pathData="M43,74 L53,74 L53,78 L43,78 Z"/>
+        android:fillColor="#0B1E4B"
+        android:pathData="M61,55 L77,55 L77,58.5 L61,58.5 Z"/>
+    <path
+        android:fillColor="#0B1E4B"
+        android:pathData="M61,63 L71,63 L71,66.5 L61,66.5 Z"/>
 </vector>
